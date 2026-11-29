@@ -4,6 +4,8 @@ All notable changes to hermes-rich-ui are documented here.
 
 ## Unreleased
 
+- test(census): pin the `catalog or load_catalog()` default-catalog path of the tool_description builders — new `tests/test_tool_description_default_catalog.py` asserts no-arg calls equal explicit-catalog calls, the implicit read is cwd-stable (path is `__file__`-derived), and the no-arg agent-visible union honors the module cap; red-if-broken verified against a cwd-relative path and a dropped fallback [est-ac0h1]
+
 ## v0.1.15 — 2026-11-28
 
 Clean-path patch cut, 7 merged PRs since v0.1.14: the HERMES_LATEST compat-sentinel
