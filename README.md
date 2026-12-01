@@ -63,7 +63,10 @@ The serve log must print
 `curl -s http://<gateway>/api/plugins/hermes-rich-ui/health` must return
 `{ok:true, ...}`. Saved views are listed by
 `curl -s http://<gateway>/api/plugins/hermes-rich-ui/views` →
-`{ok:true, views:[{view_id,title}]}`.
+`{ok:true, views:[{view_id,title}]}`. Published cards are served by
+`curl -s http://<gateway>/api/plugins/hermes-rich-ui/cards/<card_id>` →
+`{ok:true, card:{...}}`; unknown, malformed, or unreadable-on-disk cards return
+`404 {ok:false, error:"not found"}` — ids are validated before any disk access.
 
 Half 2 — desktop (on the machine running the Hermes desktop app):
 
