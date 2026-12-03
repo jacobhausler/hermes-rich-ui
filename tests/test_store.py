@@ -124,6 +124,24 @@ def test_read_card_corrupt_bytes_is_not_found():
     assert store.read_card(cid) == record(cid)  # recovery once the bytes are a real record
 
 
+def test_card_count_skips_nonregular_entries():
+    store.cards_dir().mkdir(parents=True)
+    dir_stem = store.new_card_id()
+    link_stem = store.new_card_id()
+    (store.cards_dir() / (dir_stem + ".json")).mkdir()
+    (store.cards_dir() / (link_stem + ".json")).symlink_to(store.cards_dir() / "absent.json")
+    assert store.read_card(dir_stem) is None      # directory -> OSError -> 404
+    assert store.read_card(link_stem) is None     # dangling symlink -> OSError -> 404
+    assert store.card_count() == 0                # count agrees with readability
+    cid = store.new_card_id()
+    store.write_card(record(cid))
+    twin = store.new_card_id()
+    (store.cards_dir() / (twin + ".json")).symlink_to(store.cards_dir() / (cid + ".json"))
+    assert store.card_count() == 2                # symlink-to-card kept: is_file() follows links
+    assert store.read_card(cid) == record(cid)
+    assert store.read_card(twin) == record(cid)
+
+
 def test_load_view_corrupt_record_is_none():
     store.views_dir().mkdir(parents=True)
     vp = store.views_dir() / "ok-view.json"
@@ -143,6 +161,7 @@ if __name__ == "__main__":
     for t in (test_new_card_id_shape, test_write_then_read_roundtrip_atomic,
               test_atomic_write_failure_leaves_no_partial, test_read_rejects_bad_ids_before_disk,
               test_write_rejects_bad_ids, test_quota_refuses_never_deletes, test_views_roundtrip_and_ids,
-              test_read_card_corrupt_bytes_is_not_found, test_load_view_corrupt_record_is_none):
+              test_read_card_corrupt_bytes_is_not_found, test_load_view_corrupt_record_is_none,
+              test_card_count_skips_nonregular_entries):
         r.run(t)
     r.finish()

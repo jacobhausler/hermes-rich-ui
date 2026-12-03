@@ -95,7 +95,7 @@ def dir_bytes(path: Path) -> int:
 def card_count() -> int:
     try:
         return sum(1 for p in cards_dir().iterdir()
-                   if p.suffix == ".json" and valid_card_id(p.stem))
+                   if p.suffix == ".json" and valid_card_id(p.stem) and p.is_file())
     except FileNotFoundError:
         return 0
 
