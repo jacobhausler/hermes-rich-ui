@@ -6,6 +6,7 @@ All notable changes to hermes-rich-ui are documented here.
 
 - docs(readme): document the third mounted route `GET /cards/{card_id}` in the serve-verify block — 200 card body on found; 404 `{ok:false, error:"not found"}` for unknown, malformed, or unreadable-on-disk cards (ids validated before any disk access) [est-nd9xy]
 - test(census): pin the `catalog or load_catalog()` default-catalog path of the tool_description builders — new `tests/test_tool_description_default_catalog.py` asserts no-arg calls equal explicit-catalog calls, the implicit read is cwd-stable (path is `__file__`-derived), and the no-arg agent-visible union honors the module cap; red-if-broken verified against a cwd-relative path and a dropped fallback [est-ac0h1]
+- fix(store): `card_count()` — and with it `GET /health`'s `cards` counter — now counts only entries `read_card` can open: a DIRECTORY named `ru-<12hex>.json` or a BROKEN SYMLINK of a valid stem no longer counts, while a symlink resolving to a card JSON and a corrupt regular file still do; pinned by new `tests/test_card_count_nonfile_entries.py` [est-2w270]
 
 ## v0.1.15 — 2026-11-28
 
