@@ -60,6 +60,43 @@ def test_router_routes_when_fastapi_present():
     assert asyncio.run(api.health())["cards"] == 1
 
 
+def test_views_route_empty_saved_and_nonfile():
+    """The /views surface: empty store, tool-saved view, non-file entries.
+
+    Pins the dict the route coroutine returns (the HTTP-level 200 for GET /views
+    is already pinned over TestClient in tests/test_context_identity_views.py, so
+    no client dep is spent re-pinning it here). The tool-save leg is the
+    integration that file does not cover — it reaches the store through
+    store.save_view directly, never through the rich_present door. est-5iggk.
+    """
+    assert api.views_view() == {"ok": True, "views": []}
+    has_router = api.router is not None
+    if not has_router:
+        print("  (fastapi not importable here — router=None path exercised)")
+    else:
+        assert asyncio.run(api.get_views()) == {"ok": True, "views": []}
+
+    out = door.rich_present({"title": "Views Route Pin", "summary": "s",
+                             "components": COMPONENTS_OK, "data": {},
+                             "save_view_as": "api-route-view"})
+    assert out["ok"] is True, out
+    listed = [{"view_id": "api-route-view", "title": "Views Route Pin"}]
+    assert api.views_view() == {"ok": True, "views": listed}
+    if has_router:
+        assert asyncio.run(api.get_views()) == {"ok": True, "views": listed}
+
+    # A DIRECTORY named a-dir.json carries a valid stem + .json suffix, so only
+    # the store's non-file handling can reject it; junk.tmp falls to the suffix
+    # guard. Neither may surface and neither may raise out of the route. The
+    # symlink/dangling pair is pinned in tests/test_context_identity_views.py.
+    views = api._store().views_dir()
+    (views / "a-dir.json").mkdir(parents=True)
+    (views / "junk.tmp").write_text("{}", encoding="utf-8")
+    assert api.views_view() == {"ok": True, "views": listed}
+    if has_router:
+        assert asyncio.run(api.get_views()) == {"ok": True, "views": listed}
+
+
 def test_register_wires_tool_and_skill():
     calls = {}
 
@@ -93,6 +130,7 @@ def test_register_wires_tool_and_skill():
 if __name__ == "__main__":
     r = Runner()
     for t in (test_health_counts_cards, test_get_card_found_and_not_found,
-              test_router_routes_when_fastapi_present, test_register_wires_tool_and_skill):
+              test_router_routes_when_fastapi_present, test_register_wires_tool_and_skill,
+              test_views_route_empty_saved_and_nonfile):
         r.run(t)
     r.finish()
