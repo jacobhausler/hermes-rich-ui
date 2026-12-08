@@ -57,7 +57,7 @@ surface is `desktop/src/*`, content-scanned by the D7 scan in
 `scripts/build.mjs` (no `document.querySelector`/`innerHTML` beyond the
 shared ban list); R4 must import under CPython 3.13 and macOS system
 python 3.9 (no PyYAML/jsonschema/requests); for R5 the catalog file is the
-single source of truth for the 18 card types; prefer
+single source of truth for the 27 card types; prefer
 `uvx --from graphifyy graphify …` over a global graphify install; `graphify-out/`
 is gitignored except the committed `graph.json`, which the `graph.yml` workflow
 keeps current on `main`.
