@@ -141,6 +141,14 @@
       "order_group": null
     },
     {
+      "case": "tests/test_rowfmt_rowvalues.mjs",
+      "burn": "#29",
+      "origin": "dd20be524e033d284cb42d09867aafb1331c8765",
+      "tier": null,
+      "after": null,
+      "order_group": null
+    },
+    {
       "case": "tests/test_subset_gate.mjs",
       "burn": "#39",
       "origin": "e522c6a366483413724acae1c404475b4776dd0a",
@@ -176,6 +184,14 @@
       "case": "tests/test_type_ladder.mjs",
       "burn": "#25",
       "origin": "3beb89703b5baecd74bde3a75e322ed1a70691d7",
+      "tier": null,
+      "after": null,
+      "order_group": null
+    },
+    {
+      "case": "tests/test_unit_spec_pins.mjs",
+      "burn": "#24",
+      "origin": "884486b03d73da7217e208206166319e3fbb8e64",
       "tier": null,
       "after": null,
       "order_group": null
