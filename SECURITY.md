@@ -25,4 +25,5 @@ credited to the reporter unless you ask otherwise.
 
 When reporting, name which hermes-rich-ui build you run — the committed
 desktop bundle `desktop/plugin.js` or the gateway half — and give the
-maintainers time to patch before any public disclosure.
+maintainers time to patch before any public disclosure. The newest `vX.Y.Z` tag
+is also the commit the Hermes plugin catalog entry pins.
