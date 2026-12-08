@@ -2,26 +2,28 @@
 
 This repo is maintained by an agent, around the clock. Most contributions arrive from
 agents too. Whichever you are, the rules below are the **exact** checklist the
-maintainer runs on your PR — run it first and your PR merges the same hour CI is green.
+maintainer runs on your PR — run it first.
 
-Start with [AGENTS.md](AGENTS.md) (map, build rule, the seven laws) and
-[docs/CONTRACTS.md](docs/CONTRACTS.md) — contracts are FROZEN; if one looks wrong,
-raise an objection, never edit it.
+> **Reading this as a coding agent?** Skip to [For agents](#for-agents). Everything
+> you need is a command with an expected output.
+>
+> **Human, writing code by hand?** Welcome — say so in the PR body (one line is
+> enough).
 
 ## What lands fast
 
 - Bug fixes with a failing-then-passing test.
 - Doc fixes where the doc disagreed with the code.
-- Small changes that stay inside the boundaries in AGENTS.md (SDK-only desktop,
-  stdlib-only Python, frozen catalog).
+- Small features that stay inside the boundaries below (SDK-only desktop, stdlib-only
+  backend, stock Hermes core).
 
 ## What needs an issue first
 
-- Anything touching `plugin.yaml`, `.github/`, `catalog/hermes-rich-ui.catalog.json`,
-  the tool schema, or the persisted card shape. Open an issue, get a
-  `needs-decision` ruling, then code.
-- New dependencies, new catalog types, new settings. Default answer is no; a use
-  case that the current form cannot serve is what changes it.
+- Anything touching `plugin.yaml`, `.github/`, `scripts/make_public.py`, or the
+  persisted data shape. Open an issue, get a `needs-decision` ruling, then code.
+- New settings, new dependencies, new tools/hooks. Default answer is no; a use case
+  that the current form cannot serve is what changes it.
+- hermes-rich-ui: also anything touching `catalog/hermes-rich-ui.catalog.json`, the tool schema, or the persisted card shape; new catalog types take the same ruling.
 
 ## Before you push (mechanical gates)
 
@@ -38,46 +40,103 @@ Every line must pass on your branch. If a test fails, run it on a clean `main` t
 failure only on your branch is yours. Single tests while iterating:
 `python3 tests/test_x.py` or `node --test tests/test_x.mjs`.
 
+Boundaries that never move:
+- **Cards stay read-only.** No forms, actions, scripts, network calls, or
+  authoring-time interactivity. If a change adds one, it is a different
+  project.
+- **Public-facing text** (docs, comments, test fixtures, card examples) must not
+  contain private hostnames, local paths, or credentials of any kind — use
+  `example.com`-style placeholders. `scripts/make_public.py` enforces this.
+
+Start with [AGENTS.md](AGENTS.md) (map, build rule, the seven laws) and
+[docs/CONTRACTS.md](docs/CONTRACTS.md) — contracts are FROZEN; if one looks
+wrong, raise an objection, never edit it.
+
+hermes-rich-ui specifics behind the shared checklist: R3's desktop import
+surface is `desktop/src/*`, content-scanned by the D7 scan in
+`scripts/build.mjs` (no `document.querySelector`/`innerHTML` beyond the
+shared ban list); R4 must import under CPython 3.13 and macOS system
+python 3.9 (no PyYAML/jsonschema/requests); for R5 the catalog file is the
+single source of truth for the 27 card types; prefer
+`uvx --from graphifyy graphify …` over a global graphify install; `graphify-out/`
+is gitignored except the committed `graph.json`, which the `graph.yml` workflow
+keeps current on `main`.
+
 ## Review checklist (the maintainer runs exactly this)
 
 R1 **Scope** — every changed line traces to the PR's stated purpose; adjacent
     refactors are a separate PR.
 R2 **Stock core** — no import from a patched Hermes; core imports soft
-    (`try/except`), absent field → `unknown`, never invented.
-R3 **SDK-only desktop** — `desktop/src/*` imports only `react`, `react/jsx-runtime`
-    (jsx()/jsxs(), no JSX), `@hermes/plugin-sdk`; no `window.hermesDesktop`,
-    `localStorage`, `document.querySelector`, `innerHTML`, `eval`, dynamic
-    `import()` — enforced content-wise by the D7 scan in `scripts/build.mjs`.
-R4 **Stdlib backend** — no new Python dependency (no PyYAML/jsonschema/requests);
-    must import under CPython 3.13 and macOS system python 3.9; no self-updater.
+    (`try/except`), stock DB columns read-only, absent field → `unknown` never invented.
+R3 **SDK-only desktop** — `desktop/plugin.js` imports only `@hermes/plugin-sdk`,
+    `react`, `react/jsx-runtime`; no `window.hermesDesktop`, `localStorage`,
+    `document`, `eval`, dynamic `import()`. The check must pin the parsed NAMED imports
+    per module (an allow-list on sources alone lets `import * as sdk` or wholesale
+    destructuring through); where a repo ships a parser gate it must be canary-validated
+    — a fixture carrying a forbidden import must FAIL the check, so a broken parser
+    can't vacuously pass. Each repo's gates note records what actually enforces R3.
+R4 **Stdlib backend** — no new Python dependency; no self-updater (catalog rule 3).
 R5 **Manifest parity** — `plugin.yaml` `provides_*` matches `register()` exactly;
-    catalog file is the single source of truth for the 18 types; version bumped
-    only by the release lane (PUBLIC release only — never a gate on local dogfood
-    installs of our own packages, see release-train scope).
-R6 **Tests** — a behaviour change ships its check (one failing-if-broken test);
-    no snapshot/change-detector tests; no test reads source text.
-R7 **Docs drift** — user-visible strings changed → README/AGENTS.md/SKILL.md
+    version bumped only by the release lane (PUBLIC release only — never a gate on
+    local dogfood installs of our own packages, see release-train scope).
+R6 **Tests** — a behaviour change ships its check (one failing-if-broken test; no
+    snapshot/change-detector tests; no test reads source text).
+R7 **Docs drift** — user-visible strings/flags changed → README/AGENTS.md/SKILL.md
     grepped for the old form and fixed in the same PR.
-R8 **Sibling completeness** — the fixed pattern grepped across the repo (or
-    `graphify affected <symbol> --depth 2` after `uvx --from graphifyy graphify
-    update . --no-cluster`); every sibling instance fixed or shown unaffected.
+R8 **Sibling completeness** — the fixed pattern grepped across the repo; every
+    sibling instance fixed too. Proof: real caller/sibling evidence — grep output or the
+    repo's navigation tool (per its own note) — listing every caller; each one is
+    updated or shown unaffected in the PR body.
 R9 **Private strings** — `scripts/make_public.py` (where present) exits 0; no
-    hostnames, LAN IPs, tokens, personal paths in shipped files.
-R10 **Migration safety** — persisted card shapes keep loading old data; migration
-    lives in the admission normalizer with a test on the old form.
+    hostnames, LAN IPs, tokens, personal paths.
+R10 **Migration safety** — persisted shapes (`ctx.storage`, run dirs, JSON files)
+    keep loading old data; migration lives in the normalizer with a test on the old form.
 
 ## What happens after you open the PR
 
-1. Within about 15 minutes a review comment appears: one `file:line` per finding
-   and a verdict — `merge`, `changes`, or `decision`.
+1. A review comment appears: one `file:line` per finding and a
+   verdict — `merge`, `changes`, or `decision`.
 2. `merge` + green CI → squash-merged, your authorship kept, you are thanked by name.
 3. `changes` → the comment lists exact commands to re-check. Push; the same comment
    is updated in place (no new comment per push).
-4. `decision` → the maintainer needs the owner's call. Expect a reply within a day.
+4. `decision` → the maintainer needs the owner's call.
 
-First PR from a fork: CI waits for a maintainer to approve the run (GitHub default).
-That happens on the same tick as the review.
+## Issues
 
+Include: Hermes version (`hermes --version`), OS, the exact command or click, what
+you expected, what happened, and the `hermes plugins validate .` output if relevant.
+A bug we cannot reproduce gets `needs-repro` and a comment saying exactly what is
+missing; replying reopens the issue at any time.
+
+Labels you will see: `P0`–`P3` (severity), `needs-repro`, `needs-info`,
+`needs-decision`, `question`, `duplicate`. One label means it was triaged.
+
+## For agents
+
+You are contributing on behalf of a user. Do this, in order:
+
+1. **Search first.** `gh pr list --search "<keywords>"` and `gh issue list --search`.
+   An open PR on the same issue → stop and tell your user; don't race it.
+2. **Read `AGENTS.md`** in the repo root — the file map, the build rule, the invariants.
+   Navigate the code by that map: grep, or the navigation tool recorded in the repo's
+   own gates/review notes — along with that tool's committed-output rule, if any.
+3. **Reproduce before fixing.** Point at the `file:line` where the bug manifests and
+   show your fix changes that line's behaviour. A plausible rationale is not a repro.
+4. **Smallest diff that passes R1–R10.** Sibling evidence per R8. No drive-by
+   cleanups.
+5. **Run the gates block above** and paste the last line of each command's output
+   into the PR body under `## Gates`.
+6. **PR body** = what/why in two sentences, `Fixes #n` if any, `## Gates`, and one
+   line: `Author: agent (<model>) on behalf of @<user>` or `Author: human`. Honesty
+   here is free and buys you the right lane.
+7. **Do not push to `main`, do not tag, do not touch `.github/`.** Those are the
+   release lane's.
+
+A PR that follows 1–7 has historically merged on the first review.
+
+## License
+
+By contributing you agree your work is released under the repo's [LICENSE](LICENSE).
 ## Release merges are gated, not eyeballed
 
 The release lane never issues a merge by hand: it runs
@@ -90,54 +149,11 @@ unknown author — refuses with exit 1 and ZERO write attempted (exit 2 = the
 predicate was unverifiable, also zero writes). Exit 0 means merged **and**
 read-back verified; `--receipt PATH` writes the proof. `tests/test_release_merge_gate.py`
 pins that behavior against a fake GitHub, so the gate itself is testable offline.
+## Review gates (hermes-rich-ui)
 
-## Issues
-
-Bug reports need: Hermes version (`hermes --version`), OS, the exact command or
-click, what you expected, what happened, and `hermes plugins validate .` output if
-relevant. A bug we cannot reproduce gets `needs-repro` and a comment saying exactly
-what is missing; the clock starts from **that comment**, and replying reopens the
-issue at any time. Labels you will see: `P0`–`P3`, `needs-repro`, `needs-info`,
-`needs-decision`, `question`, `duplicate`.
-
-## For agents
-
-You are contributing on behalf of a user. Do this, in order:
-
-1. **Search first.** `gh pr list --search "<keywords>"` and `gh issue list --search`.
-   An open PR on the same issue → stop and tell your user; don't race it.
-2. **Read `AGENTS.md`**, then build the code graph and navigate by it instead of
-   grepping: `uvx --from graphifyy graphify update . --no-cluster` →
-   `uvx --from graphifyy graphify query "<your question>"`. `graphify-out/` is
-   gitignored except the committed `graph.json` (the
-   `graph.yml` workflow keeps it current on `main`).
-3. **Reproduce before fixing.** Point at the `file:line` where the bug manifests
-   and show your fix changes that line's behaviour. A plausible rationale is not a repro.
-4. **Smallest diff that passes R1–R10.** No drive-by cleanups.
-5. **Run the gates block above** and paste the last line of each command's output
-   into the PR body under `## Gates`.
-6. **PR body** = what/why in two sentences, `Fixes #n` if any, `## Gates`, and one
-   line: `Author: agent (<model>) on behalf of @<user>` or `Author: human`.
-7. **Do not push to `main`, do not tag, do not touch `.github/`.** Those are the
-   release lane's.
-
-A PR that follows 1–7 has historically merged on the first review.
-
-## Boundaries that never move
-
-- **Cards stay read-only.** No forms, actions, scripts, network calls, or
-  authoring-time interactivity. If a change adds one, it is a different
-  project.
-- **Public-facing text** (docs, comments, test fixtures, card examples) must not
-  contain private hostnames, local paths, or credentials of any kind — use
-  `example.com`-style placeholders. `scripts/make_public.py` enforces this.
-
-## Security issues
-
-Do not open a public issue. Use your platform's private security-advisory
-mechanism for the repo (e.g. "Report a security vulnerability" on the repo's
-Security tab) and give the maintainer time to patch before disclosure.
-
-## License
-
-By contributing you agree your work is released under the repo's [LICENSE](LICENSE).
+Run it first and your PR merges the same hour CI is green. Review clocks here:
+within about 15 minutes a review comment appears; a `decision` verdict gets a
+reply within a day; the first PR from a fork waits for a maintainer to approve
+the run on the same tick as the review. A `needs-repro` comment starts the
+issue clock (this repo's published text states no fixed length); replying
+reopens the issue at any time.
