@@ -3,7 +3,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { HOUSE, SIG, COMPACT_FROM, TIERS, SCI_BELOW, LOCALE, MINUS } from '../desktop/src/components/_house.mjs'
-import { num, fmt, fmtSet, fmtColumn, fmtPair, fmtTicks, UNIT_TABLE, unitLabel, axisTitle } from '../desktop/src/components/fmt.mjs'
+import { num, fmt, fmtSet, fmtColumn, fmtPair, fmtTicks, UNIT_TABLE, unitLabel, axisTitle, isoStamp } from '../desktop/src/components/fmt.mjs'
+
+test('isoStamp: chart readout keeps a full UTC instant, including milliseconds', () => {
+  assert.equal(isoStamp(0), '1970-01-01T00:00:00.000Z')
+  assert.equal(isoStamp(90061.125), '1970-01-02T01:01:01.125Z')
+})
 
 const N = '\u00a0' // NBSP
 const row = a => a.join(' · ')
