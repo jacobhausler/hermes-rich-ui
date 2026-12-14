@@ -48,7 +48,7 @@ CHILD = textwrap.dedent(
         if mode == "immediate-hard":
             raise OSError(errno.EBADF, "bad file descriptor (simulated)")
         if len(calls) <= 2:
-            raise OSError(errno.EDEADLOCK, "region held by another process (simulated)")
+            raise OSError(getattr(errno, "EDEADLOCK", errno.EDEADLK), "region held by another process (simulated)")
         if mode == "content-then-hard":
             raise OSError(errno.EBADF, "bad file descriptor (simulated)")
         return
