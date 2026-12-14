@@ -14,6 +14,7 @@ POSIX lane it keeps the flock semantics pinned.
 """
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import sys
@@ -37,6 +38,22 @@ ABSENT_FCNTL = textwrap.dedent(
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     sys.stdout.write("IMPORTED %s\\n" % (mod._lock_exclusive.__name__,))
+    """
+)
+
+# The macOS shape: `errno` carries EDEADLK (11) with no EDEADLOCK alias, so a
+# bare module-scope `errno.EDEADLOCK` is an AttributeError at import. EDEADLK
+# stays — it is the fallback the guard reads.
+ABSENT_EDEADLOCK = textwrap.dedent(
+    """
+    import errno, importlib.util, sys
+    for _absent in ("EDEADLOCK", "EDEADLCK"):
+        if hasattr(errno, _absent):
+            delattr(errno, _absent)
+    spec = importlib.util.spec_from_file_location("store_absent_edeadlock", sys.argv[1])
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sys.stdout.write("IMPORTED %r\\n" % (sorted(mod._LOCK_WAIT_ERRNOS),))
     """
 )
 
@@ -95,8 +112,30 @@ def test_a_second_process_waits_for_the_lock():
             holder.wait(timeout=10)
 
 
+def test_module_imports_where_edeadlock_is_absent():
+    # macOS defines EDEADLK (11) only; a bare `errno.EDEADLOCK` at module scope
+    # killed the whole gateway half at import (#304).
+    proc = subprocess.run(
+        [sys.executable, "-c", ABSENT_EDEADLOCK, str(STORE)],
+        capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr.strip()
+    assert proc.stdout.strip() == "IMPORTED %r" % ([errno.EDEADLK],), proc.stdout
+
+
+def test_lock_wait_set_is_the_contention_errno_only():
+    assert store._LOCK_WAIT_ERRNOS == frozenset((errno.EDEADLK,))
+    if hasattr(errno, "EDEADLOCK"):
+        # Same value on Linux/Windows, so the POSIX-lane pin above still holds.
+        assert store._LOCK_WAIT_ERRNOS == frozenset((errno.EDEADLOCK,))
+    # The :144 retry predicate itself: contention retries, hard errors raise.
+    assert getattr(OSError(errno.EDEADLK, "x"), "errno", None) in store._LOCK_WAIT_ERRNOS
+    assert errno.EBADF not in store._LOCK_WAIT_ERRNOS
+
+
 if __name__ == "__main__":
     runner = Runner()
     runner.run(test_module_imports_where_fcntl_is_absent)
     runner.run(test_a_second_process_waits_for_the_lock)
+    runner.run(test_module_imports_where_edeadlock_is_absent)
+    runner.run(test_lock_wait_set_is_the_contention_errno_only)
     runner.finish()

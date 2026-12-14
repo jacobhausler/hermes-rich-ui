@@ -116,7 +116,9 @@ def _lockfile_path() -> Path:
 # ~10 s internal wait. Every other errno is a hard error that cannot clear by
 # waiting — EBADF on a bad fd, EACCES on a sharing violation — and retrying it
 # turns a raise flock would deliver at once into an unbounded hang.
-_LOCK_WAIT_ERRNOS = frozenset((errno.EDEADLOCK,))
+# macOS defines only EDEADLK (11); EDEADLOCK is the glibc/Windows alias (35) of
+# the same condition, so the lookup must fall back instead of dying at import.
+_LOCK_WAIT_ERRNOS = frozenset((getattr(errno, "EDEADLOCK", errno.EDEADLK),))
 
 
 def _lock_exclusive(fd: int) -> None:
