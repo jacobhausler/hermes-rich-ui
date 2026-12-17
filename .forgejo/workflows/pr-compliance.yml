@@ -1,0 +1,49 @@
+name: pr-compliance
+# The forge port of .github/workflows/pr-compliance.yml (est-5k92f): the
+# same diagram-check gate (owner directive 2026-10-09) on the estate hwci
+# lane, where the repo's CI actually runs (Forgejo is trunk; GitHub is a push
+# mirror with Actions disabled). The decision logic is the GitHub file's:
+# a docs/pr-diagrams/*.png on the branch needs a leading Problem/User-story
+# prose section in the body; otherwise the body needs the line-initial
+# two-claim exemption token. Fails closed: workflow error = red = blocked.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_dispatch:
+jobs:
+  diagram-check:
+    runs-on: hwci
+    timeout-minutes: 10
+    env:
+      BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - name: Checkout (exact sha, no actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraHeader="Authorization: Basic $AUTH" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: diagram or two-claim exemption (standard v0.2 C1/C2)
+        run: |
+          set -uo pipefail
+          if ls docs/pr-diagrams/*.png >/dev/null 2>&1; then
+            # C8 composition law (v0.3): a diagram-carrying PR must lead its
+            # body with a Problem / User-story prose section.
+            if printf '%s' "$BODY" | grep -qiE '^#{1,3}[[:space:]]*(Problem|User[ -]?Story|Story|Why|Context)([:.][[:space:]]|.*)?$|^[[:space:]]*\*\*[: ]?(Problem|User[ -]?Story|Story|Why|Context)'; then
+              echo "compliant: archify explainer on branch + prose header in body (C1/C8)"; exit 0
+            fi
+            echo "::error::diagram present but body lacks a leading '## Problem' or '## User story' prose section (v0.3 C8)"
+            exit 1
+          fi
+          if printf '%s' "$BODY" | grep -qE '^pr-diagram:[[:space:]]*exempt.*\..*\.'; then
+            echo "compliant: two-claim exemption token (C2)"; exit 0
+          fi
+          echo "::error::needs docs/pr-diagrams/*.png on branch OR 'pr-diagram: exempt — <what>. <why>.' in the body (v0.2 C1/C2)"
+          exit 1

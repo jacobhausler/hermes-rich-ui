@@ -1,0 +1,249 @@
+name: ci
+# Forgejo-authoritative CI for hermes-rich-ui (est-5k92f). Runs on the estate
+# hwci lane: forgejo-dispatch -> Nomad forgejo-job, host mode inside the
+# hw-ci image (node 22, python 3.14, uv, git, gh). Ported from
+# .github/workflows/ci.yml (same steps, same env pins); GitHub is a push
+# mirror. Differences from the GitHub file, and why:
+#   - checkout is a plain exact-sha git fetch (no hosted action needed);
+#   - node 22 is the image's; npm comes from its registry tarball (the image
+#     carries node but not npm; no hosted setup-node action — it hung once
+#     mid-download in the hwci lane);
+#   - python comes from a job-local uv venv: the Forgejo mirror of
+#     setup-python has no 3.11 build, and a runner uid cannot pip-install
+#     into the image. gates pins 3.11 (the floor's pin predates the >=3.14
+#     release-metadata markers); compat-latest uses the image's 3.14.
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+env:
+  # Floor: 0.21.5 (requires_hermes in plugin.yaml) = the v2026.9.24 release;
+  # core's version gate compares semver base versions, so the floor pin below
+  # is the commit sha of that release and the manifest floor is its semver,
+  # not the date tag.
+  HERMES_PIN: f97608f178d1ffeca59860195ab7da295f7c8e5f
+  # Latest stable. Re-pinned by the nightly upstream-drift sweep when a new
+  # hermes release is cut.
+  HERMES_LATEST: v1.0.6
+jobs:
+  gates:
+    runs-on: hwci
+    timeout-minutes: 60
+    steps:
+      - name: Checkout (exact sha, no actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraHeader="Authorization: Basic $AUTH" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Node 22 + npm (image node; npm from the registry tarball)
+        # The hw-ci image carries node 22 but not npm. actions/setup-node@v4
+        # also works here, but it pulls a whole node distribution from
+        # github.com/releases on every job and hung once in the hwci lane
+        # (2026-12-17, run 1300: setup-node stuck at "Acquiring", 60 min
+        # timeout). npm's own tarball is ~2 MB and self-contained, fetched
+        # with a bounded python urlopen instead of the action.
+        run: |
+          set -eu
+          node --version
+          python3 - <<'PY'
+          import urllib.request
+          url = "https://registry.npmjs.org/npm/-/npm-10.9.9.tgz"
+          with urllib.request.urlopen(url, timeout=60) as r, open("/tmp/npm.tgz", "wb") as f:
+              while True:
+                  b = r.read(1 << 20)
+                  if not b:
+                      break
+                  f.write(b)
+          PY
+          mkdir -p "$HOME/npm" "$HOME/npm-bin"
+          tar -xzf /tmp/npm.tgz -C "$HOME/npm"
+          ln -sf "$HOME/npm/package/bin/npm-cli.js" "$HOME/npm-bin/npm"
+          ln -sf "$HOME/npm/package/bin/npx-cli.js" "$HOME/npm-bin/npx"
+          chmod +x "$HOME/npm/package/bin/npm-cli.js" "$HOME/npm/package/bin/npx-cli.js"
+          echo "$HOME/npm-bin" >> "$GITHUB_PATH"
+          "$HOME/npm-bin/npm" --version
+
+      - name: Python 3.11 venv (floor interpreter)
+        run: |
+          set -eu
+          uv python install 3.11
+          uv venv --python 3.11 /tmp/venv311
+          /tmp/venv311/bin/python --version
+          echo "/tmp/venv311/bin" >> "$GITHUB_PATH"
+
+      - name: Install JS deps (lockfile-pinned)
+        run: npm ci
+
+      - name: Build desktop bundle
+        run: node scripts/build.mjs
+
+      - name: Chromium for the live chart gate (headless shell + runtime libs)
+        # The #35 live chart tests need a real chrome-headless-shell (the pin
+        # tests/helpers/chromium.mjs is authored against: 154.0.8037.92). The
+        # hw-ci image carries none: fetch that build into the harness cache path
+        # the helper probes, and unpack its Debian runtime libs into /tmp/sysroot
+        # (unprivileged — no apt install, no root). The suite step gets
+        # LD_LIBRARY_PATH + FONTCONFIG_FILE through GITHUB_ENV.
+        run: |
+          set -eu
+          DEST="$HOME/.hermes/cache/chromium/chrome-headless-shell-linux64"
+          mkdir -p "$DEST" /tmp/chs /tmp/sysroot /tmp/apt/lists/partial /tmp/apt/cache/archives/partial /tmp/debs
+          python3 - <<'PY'
+          import urllib.request, zipfile
+          url = "https://storage.googleapis.com/chrome-for-testing-public/154.0.8037.92/linux64/chrome-headless-shell-linux64.zip"
+          with urllib.request.urlopen(url, timeout=180) as r, open("/tmp/chs.zip", "wb") as f:
+              while True:
+                  b = r.read(1 << 20)
+                  if not b:
+                      break
+                  f.write(b)
+          zipfile.ZipFile("/tmp/chs.zip").extractall("/tmp/chs")
+          PY
+          cp -r /tmp/chs/chrome-headless-shell-linux64/. "$DEST/"
+          chmod +x "$DEST/chrome-headless-shell"
+          AOPT="-o Dir::State::lists=/tmp/apt/lists -o Dir::Cache=/tmp/apt/cache -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/debian.sources -o Dir::Etc::sourceparts=/dev/null -o APT::Get::List-Cleanup=0 -o Debug::NoLocking=1"
+          apt-get $AOPT update >/dev/null
+          PKGS=$(apt-cache $AOPT depends --recurse --no-recommends --no-suggests --no-conflicts --no-breaks --no-replaces --no-enhances \
+            libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 libxkbcommon0 \
+            libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libasound2t64 libpango-1.0-0 libcairo2 \
+            libatspi2.0-0 libx11-6 libxcb1 libxext6 libexpat1 libdbus-1-3 libudev1 fontconfig fonts-dejavu-core \
+            | grep -E '^[a-z0-9][a-z0-9.+-]+$' | sort -u | tr '\n' ' ')
+          cd /tmp/debs
+          apt-get $AOPT download $PKGS >/dev/null
+          for d in /tmp/debs/*.deb; do dpkg-deb -x "$d" /tmp/sysroot; done
+          # the image's own glibc/loader/libstdc++ must win; drop the sysroot copies
+          rm -f /tmp/sysroot/lib/x86_64-linux-gnu/libc.so.6 /tmp/sysroot/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 \
+                /tmp/sysroot/lib64/ld-linux-x86-64.so.2 /tmp/sysroot/usr/lib/x86_64-linux-gnu/libc.so.6 \
+                /tmp/sysroot/usr/lib/x86_64-linux-gnu/libm.so.6 /tmp/sysroot/lib/x86_64-linux-gnu/libm.so.6 \
+                /tmp/sysroot/lib/x86_64-linux-gnu/libpthread.so.0 /tmp/sysroot/usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
+                /tmp/sysroot/usr/lib/x86_64-linux-gnu/libgcc_s.so.1 /tmp/sysroot/lib/x86_64-linux-gnu/libgcc_s.so.1 \
+                /tmp/sysroot/lib/x86_64-linux-gnu/libresolv.so.2 /tmp/sysroot/lib/x86_64-linux-gnu/libdl.so.2
+          # Point fontconfig at the DejaVu families ONLY: apt's recursive dep
+          # pull also unpacks fonts-noto/freefont, and a bare <dir> over all of
+          # them resolved sans-serif to FreeSerif (narrower digits) — the live
+          # chart tick then overflowed its canvas (run 1307: tick "2026-09-01"
+          # right 342 vs canvasWidth 339). With only DejaVu Sans in play
+          # sans-serif resolves the way the dogfood lane's fontconfig does.
+          cat > /tmp/fonts.conf <<'EOF'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <dir>/tmp/sysroot/usr/share/fonts/truetype/dejavu</dir>
+            <cachedir>/tmp/fccache</cachedir>
+          </fontconfig>
+          EOF
+          export LD_LIBRARY_PATH=/tmp/sysroot/usr/lib/x86_64-linux-gnu:/tmp/sysroot/lib/x86_64-linux-gnu
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          echo "FONTCONFIG_FILE=/tmp/fonts.conf" >> "$GITHUB_ENV"
+          "$DEST/chrome-headless-shell" --version
+
+      - name: Test suite (python + node, serial)
+        run: python3 scripts/suite.py . out
+
+      - name: Committed bundle must equal a fresh build
+        run: git diff --exit-code desktop/plugin.js
+
+      - name: Desktop half parses as ESM
+        run: cp desktop/plugin.js /tmp/plugin.check.mjs && node --check /tmp/plugin.check.mjs
+
+      - name: Checkout pinned hermes-agent (floor)
+        # NOTE: /tmp/hermes-agent is baked into the hw-ci image (hermes-workflows'
+        # pin), so this clone must use its own path.
+        run: |
+          git clone --filter=blob:none https://github.com/NousResearch/hermes-agent /tmp/hermes-agent-floor
+          git -C /tmp/hermes-agent-floor checkout "$HERMES_PIN"
+
+      - name: Install pinned hermes (editable)
+        run: uv pip install --python /tmp/venv311/bin/python -e /tmp/hermes-agent-floor
+
+      - name: Validate plugin against pinned hermes
+        run: hermes plugins validate .
+
+      - name: Scrub audit — publish tree must build with 0 private-string hits
+        run: python3 scripts/make_public.py /tmp/public-tree
+
+      # P1 observe: GitHub's upload-artifact v4+ answers GHESNotSupportedError on
+      # this Forgejo build, so a red run's per-case logs would vanish. Print
+      # every failing case's log tail in the job log instead (always-on, so a
+      # flake's evidence survives).
+      - name: Suite failure diagnostics (per-case logs)
+        if: always()
+        run: |
+          set -u
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH FONTCONFIG_FILE=$FONTCONFIG_FILE"
+          ls -la "$HOME/.hermes/cache/chromium/chrome-headless-shell-linux64/" | head -5 || true
+          python3 - <<'PY'
+          import json, os
+          p = "out/exits.json"
+          if not os.path.exists(p):
+              print("no out/exits.json (suite never ran)")
+              raise SystemExit(0)
+          rows = json.load(open(p))
+          print(f"suite ledger: {len(rows)} cases, failing {sum(1 for r in rows if r.get('exit'))}")
+          for r in rows:
+              if r.get("exit"):
+                  print(f"===== {r['test']} exit {r['exit']}")
+                  try:
+                      print(open(r["log"]).read()[-6000:])
+                  except OSError as e:
+                      print("no log:", e)
+          PY
+
+  compat-latest:
+    name: validate @ latest stable
+    needs: gates
+    runs-on: hwci
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (exact sha, no actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraHeader="Authorization: Basic $AUTH" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Python 3.14 venv (latest interpreter = the image's python)
+        run: |
+          set -eu
+          uv venv --python 3.14 /tmp/venv314
+          /tmp/venv314/bin/python --version
+          echo "/tmp/venv314/bin" >> "$GITHUB_PATH"
+
+      - name: Checkout hermes-agent @ ${{ env.HERMES_LATEST }}
+        # own path: /tmp/hermes-agent is baked into the hw-ci image
+        run: |
+          git clone --filter=blob:none https://github.com/NousResearch/hermes-agent /tmp/hermes-agent-latest
+          git -C /tmp/hermes-agent-latest checkout "$HERMES_LATEST"
+
+      # uv honors [tool.uv].override-dependencies only for project operations;
+      # installing hermes-agent as an -e requirement IGNORES its overrides, so
+      # derive the override file from the upstream pyproject at runtime.
+      - name: Install hermes (editable)
+        run: |
+          python - <<'PY'
+          import tomllib
+          data = tomllib.load(open('/tmp/hermes-agent-latest/pyproject.toml', 'rb'))
+          ovr = data.get('tool', {}).get('uv', {}).get('override-dependencies', [])
+          open('/tmp/hermes-overrides.txt', 'w').write(chr(10).join(ovr) + chr(10))
+          PY
+          uv pip install --python /tmp/venv314/bin/python -e /tmp/hermes-agent-latest --override /tmp/hermes-overrides.txt
+
+      - name: Validate plugin
+        run: hermes plugins validate .
