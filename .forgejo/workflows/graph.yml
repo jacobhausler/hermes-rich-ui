@@ -1,0 +1,139 @@
+name: graph
+# Forgejo port of .github/workflows/graph.yml (est-zqorm): rebuild the committed
+# knowledge graph on every main push and, only when it actually changed (the
+# no-op cmp guard), open a chore/graph-<sha7> PR and arm squash auto-merge
+# behind the required ci / gates (pull_request) check. Same graphifyy pin
+# (0.9.89) as the GitHub file, which stays disabled there with Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+jobs:
+  graphify:
+    runs-on: hwci
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (exact sha, no actions)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraHeader="Authorization: Basic $AUTH" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Rebuild knowledge graph (AST only, FULL rebuild)
+        # graphifyy is PINNED (nightly pass 2026-10-13): an unpinned uvx let
+        # the graph schema and node extraction drift silently with upstream
+        # releases. Full rebuild: a stale committed graph.json kills graphify's
+        # incremental merge, so drop it and rebuild from scratch.
+        # Worker cap: the hwci container is 2 GiB (NOMAD_MEMORY_LIMIT=2048)
+        # while graphify defaults to cpu_count (72) AST workers at ~45MB each;
+        # the uncapped pool hit the cgroup OOM (memory.events oom_kill), the
+        # CLI parent died and the orphaned pool held the step to timeout.
+        # 8 workers peaks ~0.4GB and finishes the 228-file repo in seconds.
+        env:
+          GRAPHIFY_MAX_WORKERS: "8"
+        run: |
+          set -eu
+          rm -f graphify-out/graph.json
+          uvx --from graphifyy==0.9.89 graphify update . --no-cluster
+
+      - name: De-absolutize paths (runner workspace paths must never be committed)
+        run: |
+          set -eu
+          [ -f graphify-out/graph.json ] || exit 0
+          WS="${GITHUB_WORKSPACE:-$PWD}"
+          sed -i "s|$WS/||g" graphify-out/graph.json
+          sed -i "s|$HOME/||g" graphify-out/graph.json
+          grep -q '\$HOME' graphify-out/graph.json && { echo "::error::absolute runner paths survived"; exit 1; } || true
+          grep -q '\$GITHUB_WORKSPACE' graphify-out/graph.json && { echo "::error::workspace paths survived"; exit 1; } || true
+
+      - name: Commit + PR + auto-merge only if the graph actually changed
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          NEW=graphify-out/graph.json
+          [ -f "$NEW" ] || { echo "::error::graphify did not produce $NEW"; exit 1; }
+          rm -f /tmp/graph-noop
+          python3 - <<'PY'
+          import io, json, subprocess
+
+          def norm(src):
+              d = json.load(src)
+
+              def drop(o):
+                  if isinstance(o, dict):
+                      o.pop('built_at_commit', None)
+                      [drop(v) for v in o.values()]
+                  elif isinstance(o, list):
+                      [drop(v) for v in o]
+              drop(d)
+              return json.dumps(d, sort_keys=True)
+
+          head = subprocess.run(['git', 'show', 'HEAD:graphify-out/graph.json'],
+                                capture_output=True, text=True)
+          if head.returncode == 0:
+              if norm(io.StringIO(head.stdout)) == norm(open('graphify-out/graph.json')):
+                  print('graph.json minus built_at_commit == HEAD - no-op, nothing to commit')
+                  open('/tmp/graph-noop', 'w').write('1')
+          PY
+          [ -f /tmp/graph-noop ] && exit 0
+          git config user.name "forgejo-actions[bot]"
+          git config user.email "forgejo-actions[bot]@noreply.forgejo.invalid"
+          git add graphify-out/graph.json
+          git diff --cached --quiet && { echo "no staged graph changes - no-op"; exit 0; }
+          SHORT=$(printf '%s' "$GITHUB_SHA" | cut -c1-7)
+          BR="chore/graph-${SHORT}"
+          git commit -q -m "chore(graph): rebuild graphify knowledge graph"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraHeader="Authorization: Basic $AUTH" push -q \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BR"
+          BR="$BR" SHORT="$SHORT" python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+
+          server = os.environ["GITHUB_SERVER_URL"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tok = os.environ["TOKEN"]
+          branch = os.environ["BR"]
+          sha = os.environ["GITHUB_SHA"]
+
+          def api(method, path, body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(f"{server}/api/v1/repos/{repo}{path}", data=data, method=method)
+              req.add_header("Authorization", "token " + tok)
+              if data is not None:
+                  req.add_header("Content-Type", "application/json")
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      raw = r.read()
+                      return r.status, (json.loads(raw) if raw else None)
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:400]
+
+          body = ("Automated graph rebuild from main " + sha +
+                  "; legit diff per the no-op cmp guard. Part of #46.\n\n"
+                  "pr-diagram: exempt - logic-only change. No topology change.\n\n"
+                  "<!-- repo-admin bot-id=hermes -->")
+          code, out = api("POST", "/pulls", {
+              "head": branch, "base": "main",
+              "title": "chore(graph): rebuild graphify knowledge graph (" + os.environ["SHORT"] + ")",
+              "body": body})
+          print("pr create:", code, str(out)[:200])
+          if code == 201:
+              num = out["number"]
+          else:
+              c2, prs = api("GET", "/pulls?state=open&limit=50")
+              num = next((p["number"] for p in (prs or []) if p["head"]["ref"] == branch), None)
+              print("existing pr:", num)
+              if num is None:
+                  raise SystemExit(1)
+          c3, out3 = api("POST", f"/pulls/{num}/merge",
+                         {"Do": "squash", "merge_when_checks_succeed": True})
+          print("auto-merge:", c3, str(out3)[:200])
+          PY
