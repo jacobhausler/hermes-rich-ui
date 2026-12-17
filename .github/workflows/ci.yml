@@ -1,9 +1,4 @@
 name: ci
-# ci-contract: estate-ci@v1
-# P1 observe (NEXTGEN-CI (e)): this file declares the pin the P2 cutover PR will
-# call (tests/budget.json at the interim (b) numbers + the attempt-stamped ledger
-# upload below). The `uses:` of the reusable arrives with the cutover, at which
-# point preflight verifies this line agrees with the reusable ref, per law.
 
 on:
   push:
