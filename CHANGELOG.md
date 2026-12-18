@@ -4,6 +4,7 @@ All notable changes to hermes-rich-ui are documented here.
 
 ## Unreleased
 
+- ci: track Hermes Agent v1.0.7 in the latest-stable compatibility job; the supported floor is unchanged. [est-gbvk8]
 - ci: track Hermes Agent v1.0.6 in the latest-stable compatibility job; the supported floor is unchanged. [est-kpags]
 - ci: drop the retired estate-ci contract pin comment from the workflow header (the reusable-contract repo is retired into the ops design record; this workflow never called it; no job or gate changes). [est-bd0za]
 - ci: track Hermes Agent v1.0.4 in the latest-stable compatibility job; the supported floor is unchanged. [est-xt63i]
