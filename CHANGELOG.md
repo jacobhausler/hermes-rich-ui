@@ -4,6 +4,10 @@ All notable changes to hermes-rich-ui are documented here.
 
 ## Unreleased
 
+## v0.1.16 — 2026-12-19
+
+P1 hotfix cut from `release/0.1` over v0.1.15 (issue #23's 0.2.0 train stays on main):
+
 - fix(store): `_LOCK_WAIT_ERRNOS` now reads the contention errno through `getattr(errno, "EDEADLOCK", errno.EDEADLK)`, so an interpreter without the glibc/Windows alias (macOS defines EDEADLK=11 only) imports `engine/store.py` instead of dying with `AttributeError` at `store.py:119` and taking the whole gateway half with it; the wait-set still holds exactly the contention errno, so the `:144` retry predicate is unchanged (EDEADLK/EDEADLOCK retry, EBADF/EACCES raise at once) and no errno number is hardcoded; `tests/test_store_lock_portable.py` gains the absent-EDEADLOCK subprocess proof (`test_module_imports_where_edeadlock_is_absent`) and the wait-set/predicate pin (`test_lock_wait_set_is_the_contention_errno_only`), and the `tests/test_store_lock_harderr.py` Windows-simulation fixture takes the same guard so its three hard-error/contention pins no longer raise `AttributeError` on macOS once the import works; `tests/registry.json` byte-identical (no new test file, no burn token) [est-u2qs6]
 
 ## v0.1.15 — 2026-11-28
