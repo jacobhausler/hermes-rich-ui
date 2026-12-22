@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -23,6 +25,19 @@ ARGS = dict(card_id="ru-000000000000", title="T", summary="s", components=COMPON
 def _rec(**over):
     a = dict(ARGS); a.update(over)
     return tool.build_record(**a, now=NOW)
+
+
+UTC_SECOND_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def _is_utc_second_z(v):
+    if not isinstance(v, str) or not UTC_SECOND_Z.match(v):
+        return False
+    try:
+        datetime.strptime(v, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
 
 
 def test_key_order_is_the_contract_order():
@@ -62,9 +77,33 @@ def test_dataset_block_and_determinism():
     assert json.dumps(_rec()) == json.dumps(_rec())  # now= overrides _now_z: no clock drift
 
 
+def test_default_clock_is_utc_second_z_and_shared():
+    before = datetime.now(timezone.utc)
+    record, dm = tool.build_record(**ARGS)
+    after = datetime.now(timezone.utc)
+    v = record["envelope"]["created_at"]
+    assert v == dm["meta"]["authored_at"] == dm["meta"]["dataset"]["published_at"]
+    assert _is_utc_second_z(v) is True, v
+    parsed = datetime.strptime(v, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    assert before.replace(microsecond=0) <= parsed <= after
+    assert dm["meta"]["dataset"]["observed_at"] is None
+    assert dm["meta"]["dataset"]["id"] == "card:" + ARGS["card_id"]
+    assert dm["meta"]["dataset"]["revision"] == 1
+    assert record["envelope"]["revision"] == 1
+    assert record["envelope"]["source"] is None
+
+
+def test_clock_shape_assertion_rejects_non_second_z():
+    assert _is_utc_second_z(NOW) is True
+    assert _is_utc_second_z("2026-11-05T00:00:00.123456Z") is False
+    assert _is_utc_second_z("2026-11-05T00:00:00+00:00") is False
+
+
 if __name__ == "__main__":
     r = Runner()
     for t in (test_key_order_is_the_contract_order, test_envelope_passthrough_and_constants,
-              test_session_id_empty_or_unset_is_none, test_dataset_block_and_determinism):
+              test_session_id_empty_or_unset_is_none, test_dataset_block_and_determinism,
+              test_default_clock_is_utc_second_z_and_shared,
+              test_clock_shape_assertion_rejects_non_second_z):
         r.run(t)
     r.finish()
