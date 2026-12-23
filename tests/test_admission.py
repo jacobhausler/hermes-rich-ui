@@ -94,6 +94,13 @@ check("url https ok", check_url("https://example.org/a?b=1") is None)
 check("url http rejected", check_url("http://example.org") is not None)
 check("url userinfo rejected", check_url("https://user:pw@example.org") is not None)
 check("url control char rejected", check_url("https://example.org/\x01") is not None)
+check("url host-less rejected", check_url("https://") == "url must use https:// with a host", check_url("https://"))
+check("url host-less path rejected", check_url("https:///path") == "url must use https:// with a host", check_url("https:///path"))
+check("url malformed ipv6 rejected", check_url("https://[::1") == "url is malformed", check_url("https://[::1"))
+check("url non-string None rejected", check_url(None) == "url must be a string", check_url(None))
+check("url non-string number rejected", check_url(5) == "url must be a string", check_url(5))
+check("url bare-@ credentials rejected", check_url("https://@example.org") == "url must not contain credentials", check_url("https://@example.org"))
+check("url whitespace rejected", check_url("https://exa mple.org") == "url contains control characters or whitespace", check_url("https://exa mple.org"))
 
 # ------------------------------------------------------------------ positives
 research = load_surface("research")
