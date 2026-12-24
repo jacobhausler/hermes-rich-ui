@@ -4,6 +4,7 @@ All notable changes to hermes-rich-ui are documented here.
 
 ## Unreleased
 
+- ci: track Hermes Agent v1.1.0 in the latest-stable compatibility job; the supported floor is unchanged. [est-5rawc]
 - ci: drop the GitHub-side dependabot config — the GitHub repo is a read-only push mirror with Actions disabled, so dependabot PRs opened there (e.g. #318) can never pass the required `gates` check; the mirror version-update PR stream stops [est-gmd5x]
 - ci: track Hermes Agent v1.0.8 in the latest-stable compatibility job; the supported floor is unchanged. [est-58sp8]
 - ci: track Hermes Agent v1.0.7 in the latest-stable compatibility job; the supported floor is unchanged. [est-gbvk8]
