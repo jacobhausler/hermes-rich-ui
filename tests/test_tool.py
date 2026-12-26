@@ -286,6 +286,30 @@ def test_card_write_failure_no_receipt():
     assert len(list(home.rglob("*.json"))) == 0
 
 
+def test_door_error_literals_pinned():
+    # R6 pin of the §4 door error literals (engine/tool.py): the exact wording of
+    # the rejected-request contract, so a reword fails here while loose tests stay green.
+    for bad in (None, [1], 7):
+        assert tool.rich_present(bad) == {"ok": False, "errors": ["args: must be an object"]}, bad
+    out = json.loads(tool.handle_present("not json"))
+    assert out["ok"] is False and len(out["errors"]) == 1, out
+    # prefix only: the suffix is the interpreter's JSONDecodeError text.
+    assert out["errors"][0].startswith("args: not valid JSON: "), out
+    assert tool.rich_present({"view": "../etc", "summary": "x"}) == {
+        "ok": False, "errors": ["view: invalid view id '../etc' (expected ^[a-z][a-z0-9-]{0,63}$)"]}
+    assert tool.rich_present({"view": "absent", "summary": "x"}) == {
+        "ok": False, "errors": ["view: no saved view named 'absent'"]}
+    orig = store.QUOTA_BYTES
+    store.QUOTA_BYTES = 1
+    try:
+        out = tool.rich_present(dict(ARGS))
+    finally:
+        store.QUOTA_BYTES = orig
+    assert out["ok"] is False and len(out["errors"]) == 1, out
+    # prefix only: the tail embeds the cards dir absolute path (R9 private paths).
+    assert out["errors"][0].startswith("store: card store quota exceeded:"), out
+
+
 if __name__ == "__main__":
     r = Runner()
     for t in (test_happy_path_record_shape, test_session_env_absent_is_null,
@@ -294,6 +318,7 @@ if __name__ == "__main__":
               test_admit_errors_write_nothing,
               test_admit_receives_data_model_and_normalized_is_stored, test_missing_required_fields,
               test_view_save_and_reuse, test_quota_error_surfaces_no_raise, test_handler_never_raises,
-              test_view_save_oserror_keeps_receipt, test_card_write_failure_no_receipt):
+              test_view_save_oserror_keeps_receipt, test_card_write_failure_no_receipt,
+              test_door_error_literals_pinned):
         r.run(t)
     r.finish()
