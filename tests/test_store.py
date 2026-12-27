@@ -156,12 +156,26 @@ def test_load_view_corrupt_record_is_none():
     assert store.list_views() == [{"view_id": "ok-view", "title": "T"}]
 
 
+def test_store_error_literals_pinned():
+    for call, expected in ((lambda: store.write_card(None), "record must be an object"),
+                           (lambda: store.write_card([1]), "record must be an object"),
+                           (lambda: store.write_card({"envelope": {"card_id": "../x"}}),
+                            "invalid card_id '../x' (expected ru-<12 hex>)"),
+                           (lambda: store.write_card({"envelope": "nope"}),
+                            "invalid card_id None (expected ru-<12 hex>)")):
+        try:
+            call()
+            assert False, "expected StoreError"
+        except store.StoreError as e:
+            assert str(e) == expected, (str(e), expected)
+
+
 if __name__ == "__main__":
     r = Runner()
     for t in (test_new_card_id_shape, test_write_then_read_roundtrip_atomic,
               test_atomic_write_failure_leaves_no_partial, test_read_rejects_bad_ids_before_disk,
               test_write_rejects_bad_ids, test_quota_refuses_never_deletes, test_views_roundtrip_and_ids,
               test_read_card_corrupt_bytes_is_not_found, test_load_view_corrupt_record_is_none,
-              test_card_count_skips_nonregular_entries):
+              test_card_count_skips_nonregular_entries, test_store_error_literals_pinned):
         r.run(t)
     r.finish()

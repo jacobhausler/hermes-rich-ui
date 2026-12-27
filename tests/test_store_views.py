@@ -99,12 +99,30 @@ def test_save_view_rejects_bad_id_non_list_components_non_str_title():
         assert not (root / "views" / "ok-view.json").exists(), "refusal must write nothing"
 
 
+def test_save_view_error_literals_pinned():
+    with home():
+        for call, expected in ((lambda: store.save_view("Bad Id", "t", COMPS),
+                                "invalid view id 'Bad Id' (expected ^[a-z][a-z0-9-]{0,63}$)"),
+                               (lambda: store.save_view("ok-view", "t", {"not": "a list"}),
+                                "view components must be a list"),
+                               (lambda: store.save_view("ok-view", None, COMPS),
+                                "view title must be a string"),
+                               (lambda: store.save_view("ok-view", 7, COMPS),
+                                "view title must be a string")):
+            try:
+                call()
+                assert False, "expected StoreError"
+            except store.StoreError as e:
+                assert str(e) == expected, (str(e), expected)
+
+
 if __name__ == "__main__":
     r = Runner()
     for t in (test_hermes_home_honors_env_and_falls_back,
               test_list_views_absent_store_is_empty_and_never_mkdirs,
               test_list_views_stable_sorted_order,
               test_list_views_skips_malformed_and_surfaces_json_safe_titles,
-              test_save_view_rejects_bad_id_non_list_components_non_str_title):
+              test_save_view_rejects_bad_id_non_list_components_non_str_title,
+              test_save_view_error_literals_pinned):
         r.run(t)
     r.finish()
