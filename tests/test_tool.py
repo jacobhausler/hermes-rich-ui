@@ -308,6 +308,30 @@ def test_door_error_literals_pinned():
     assert out["ok"] is False and len(out["errors"]) == 1, out
     # prefix only: the tail embeds the cards dir absolute path (R9 private paths).
     assert out["errors"][0].startswith("store: card store quota exceeded:"), out
+    # Field refusals (engine/tool.py:175-202): exact literals, order and count.
+    assert tool.rich_present({"summary": "x"}) == {"ok": False, "errors": [
+        'title: required non-empty string — add "title": "<short headline>"',
+        'components: required non-empty array of A2UI components (one with id "root")'
+        ' — use a non-empty components array with an id "root"']}
+    assert tool.rich_present(dict(ARGS, summary="  ")) == {"ok": False, "errors": [
+        'summary: required non-empty string (plain-text fallback for the card)'
+        ' — add "summary": "<plain-text fallback>"']}
+    assert tool.rich_present(dict(ARGS, data=[1])) == {"ok": False, "errors": [
+        'data: must be an object (bound via {"path": "/data/..."}) — pass data as an object']}
+    assert tool.rich_present(dict(ARGS, sources={"a": 1}, derivations="no")) == {"ok": False, "errors": [
+        "sources: must be an array — pass sources as an array",
+        "derivations: must be an array — pass derivations as an array"]}
+    assert tool.rich_present(dict(ARGS, save_view_as="Bad Id")) == {"ok": False, "errors": [
+        "save_view_as: invalid view id 'Bad Id' (expected ^[a-z][a-z0-9-]{0,63}$)"
+        " — use a lowercase view id matching ^[a-z][a-z0-9-]{0,63}$"]}
+    src_msg = ("%s: not accepted by rich_present — this build publishes embedded snapshots only; "
+               "source-backed publication and polling refresh (source_id/mode/poll_ms/update_until) "
+               "are not implemented. To present this data now, fetch it with available tools and "
+               "pass it to `rich_present` as an embedded snapshot (components + data).")
+    assert tool.rich_present(dict(ARGS, source_id="x")) == {"ok": False, "errors": [src_msg % "source_id"]}
+    assert tool.rich_present(dict(ARGS, source_id="x", mode="poll")) == {
+        "ok": False, "errors": [src_msg % "source_id, mode"]}
+    assert store.card_count() == 0
 
 
 if __name__ == "__main__":
