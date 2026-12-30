@@ -32,6 +32,16 @@ def rejects(name, components, data_model, needle):
     check(name, errors and hit and before == after, errors[:3] if errors else "ADMITTED")
 
 
+def rejects_exact(name, components, data_model, expected):
+    """Exact negative control: rejected with EXACTLY `expected` errors (order + count)."""
+    global NEGATIVE
+    NEGATIVE += 1
+    before = json.dumps([components, data_model], sort_keys=True, default=str)
+    errors, _norm = admit(components, data_model)
+    after = json.dumps([components, data_model], sort_keys=True, default=str)
+    check(name, errors == expected and before == after, errors)
+
+
 def admits(name, components, data_model):
     errors, norm = admit(components, data_model)
     check(name, errors == [], errors[:5])
@@ -294,6 +304,27 @@ rejects("root as a child", [card("a"), {"id": "a", "component": "Stack", "childr
 big = [card(*["b%d" % i for i in range(20)])] + [text("b%d" % i, "z" * 4000) for i in range(20)]
 rejects("components JSON > 64 KiB", big, dm(), "bytes exceeds 65536")
 rejects("dataModel > 128 KiB", [card("a"), text("a")], dm(data={"k%d" % i: "z" * 4000 for i in range(40)}), "bytes exceeds 131072")
+
+# ---- graph-shape error literals pinned (engine/admission.py _check_graph)
+rejects_exact("graph exact: duplicate component id", [card("a"), text("a"), text("a")], dm(),
+              ["a: duplicate component id"])
+rejects_exact("graph exact: missing root", [text("a")], dm(),
+              ["/components: no component with id 'root'"])
+rejects_exact("graph exact: non-string child ref", [card("a"), {"id": "a", "component": "Stack", "children": [7]}], dm(),
+              ["a: /children/0: expected string, got integer",
+               "a: child ref at /children/0 must be a component id string, got integer"])
+rejects_exact("graph exact: root as a child", [card("a"), {"id": "a", "component": "Stack", "children": ["root"]}], dm(),
+              ["a: 'root' cannot be a child", "a: cycle through 'root'"])
+rejects_exact("graph exact: shared child", [card("a", "b"), {"id": "a", "component": "Stack", "children": ["c"]},
+              {"id": "b", "component": "Stack", "children": ["c"]}, text("c")], dm(),
+              ["b: child 'c' is already used by 'a' (shared child)"])
+rejects_exact("graph exact: cycle", [card("a"), {"id": "a", "component": "Stack", "children": ["b"]},
+              {"id": "b", "component": "Stack", "children": ["a"]}], dm(),
+              ["b: child 'a' is already used by 'root' (shared child)", "b: cycle through 'a'"])
+rejects_exact("graph exact: unreachable component", [card("a"), text("a"), text("orphan")], dm(),
+              ["orphan: unreachable from root"])
+deep = [card("d1")] + [{"id": "d%d" % i, "component": "Stack", "children": ["d%d" % (i + 1)]} for i in range(1, 8)] + [text("d8")]
+rejects_exact("graph exact: depth 9", deep, dm(), ["root: tree depth 9 exceeds 8"])
 
 # ------------------------------------------------------------------ summary
 failed = [n for n, ok in RESULTS if not ok]
