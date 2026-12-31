@@ -326,6 +326,21 @@ rejects_exact("graph exact: unreachable component", [card("a"), text("a"), text(
 deep = [card("d1")] + [{"id": "d%d" % i, "component": "Stack", "children": ["d%d" % (i + 1)]} for i in range(1, 8)] + [text("d8")]
 rejects_exact("graph exact: depth 9", deep, dm(), ["root: tree depth 9 exceeds 8"])
 
+# ---- metadata string-shape error literals pinned (engine/admission.py _check_str + _check_source_shape)
+base_src = [card("a"), text("a")]
+rejects_exact("meta exact: source missing label", base_src, dm(sources=[{"id": "s1", "kind": "web"}]),
+              ["/meta/sources/0/label: missing required string"])
+rejects_exact("meta exact: source empty label", base_src, dm(sources=[{"id": "s1", "kind": "web", "label": ""}]),
+              ["/meta/sources/0/label: string shorter than 1"])
+rejects_exact("meta exact: source label over MAX_LABEL", base_src, dm(sources=[{"id": "s1", "kind": "web", "label": "x" * 257}]),
+              ["/meta/sources/0/label: string longer than 256 chars"])
+rejects_exact("meta exact: source kind enum", base_src, dm(sources=[{"id": "s1", "kind": "bogus", "label": "S"}]),
+              ["/meta/sources/0/kind: expected one of ['web', 'file', 'tool', 'derived'], got 'bogus'"])
+rejects_exact("meta exact: source url type", base_src, dm(sources=[{"id": "s1", "kind": "web", "label": "S", "url": 5}]),
+              ["/meta/sources/0/url: expected string, got integer"])
+rejects_exact("meta exact: derivation missing method", base_src, dm(data={"x": 1}, derivations=[{"id": "d", "output_path": "/data/x", "input_paths": []}]),
+              ["/meta/derivations/0/method: missing required string"])
+
 # ------------------------------------------------------------------ summary
 failed = [n for n, ok in RESULTS if not ok]
 print("---")
