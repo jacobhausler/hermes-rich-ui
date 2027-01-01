@@ -280,6 +280,22 @@ rejects("101 table rows", table, dm(data={"rows": [{"a": i} for i in range(101)]
 admits("100 table rows admit", table, dm(data={"rows": [{"a": i} for i in range(100)]}))
 rejects("undeclared column key in row", table, dm(data={"rows": [{"a": 1, "zz": 2}]}), "undeclared column key 'zz'")
 rejects("13 columns", [card("t"), {"id": "t", "component": "DataTable", "columns": [{"key": "k%d" % i, "label": "L", "type": "text"} for i in range(13)], "rows": []}], dm(), "13 items exceeds maximum 12")
+# ---- DataTable column/row error literals pinned (engine/admission.py _check_leaf_specifics)
+def table_case(cols, rows):
+    return ([card("t"), {"id": "t", "component": "DataTable", "columns": cols, "rows": {"path": "/data/rows"}}],
+            dm(data={"rows": rows}))
+rejects_exact("table exact: forbidden column key", *table_case([{"key": "__proto__", "label": "L", "type": "text"}], []),
+              ["t: /columns/0/key: id '__proto__' is a forbidden name"])
+rejects_exact("table exact: duplicate column keys", *table_case([{"key": "a", "label": "L", "type": "text"}, {"key": "a", "label": "M", "type": "text"}], []),
+              ["t: duplicate column keys"])
+rejects_exact("table exact: undeclared column key in row", *table_case([{"key": "a", "label": "A", "type": "text"}], [{"a": 1, "zz": 2}]),
+              ["t: row 0 has undeclared column key 'zz'"])
+rejects_exact("table exact: sources column wrong type", *table_case([{"key": "a", "label": "A", "type": "sources"}], [{"a": "nope"}]),
+              ["t: row 0 column 'a' (sources) must be a string[]"])
+rejects_exact("table exact: bar column wrong type", *table_case([{"key": "a", "label": "A", "type": "bar"}], [{"a": "str"}]),
+              ["t: row 0 column 'a' (bar) must be a finite number or null, got 'str'"])
+rejects_exact("table exact: non-scalar cell", *table_case([{"key": "a", "label": "A", "type": "text"}], [{"a": {"x": 1}}]),
+              ["t: row 0 column 'a' must be a scalar"])
 chart = [card("c"), {"id": "c", "component": "Chart", "kind": "bar", "series": [{"label": "s", "data": {"path": "/data/pts"}}]}]
 rejects("513 points", chart, dm(data={"pts": [{"label": str(i), "value": i} for i in range(513)]}), "513 items exceeds maximum 512")
 rejects("5 series", [card("c"), {"id": "c", "component": "Chart", "kind": "bar", "series": [{"label": "s", "data": []} for _ in range(5)]}], dm(), "5 items exceeds maximum 4")
