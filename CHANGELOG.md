@@ -4,6 +4,7 @@ All notable changes to hermes-rich-ui are documented here.
 
 ## Unreleased
 
+- ci: track Hermes Agent v1.1.3 in the latest-stable compatibility job; the supported floor is unchanged. [est-q2u6n]
 - ci: track Hermes Agent v1.1.2 in the latest-stable compatibility job; the supported floor is unchanged. [est-ix69j]
 - ci: track Hermes Agent v1.1.1 in the latest-stable compatibility job; the supported floor is unchanged. [est-94uh7]
 - ci: track Hermes Agent v1.1.0 in the latest-stable compatibility job; the supported floor is unchanged. [est-5rawc]
